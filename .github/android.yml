@@ -1,0 +1,57 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract Android project ZIP
+        run: |
+          unzip -q UpiQr-AndroidStudio-Project.zip -d extracted
+          test -f extracted/UpiQr/app/build.gradle.kts
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Build debug APK
+        working-directory: extracted/UpiQr
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: UpiQr-debug-apk
+          path: extracted/UpiQr/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish APK as a release (direct download on phone)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp extracted/UpiQr/app/build/outputs/apk/debug/app-debug.apk UpiQr.apk
+          gh release create "build-${{ github.run_number }}" UpiQr.apk \
+            --title "UPI QR build ${{ github.run_number }}" \
+            --notes "Debug APK. Download UpiQr.apk and install it." \
+          || gh release upload "build-${{ github.run_number }}" UpiQr.apk --clobber
